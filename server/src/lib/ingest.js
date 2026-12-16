@@ -52,6 +52,7 @@ export async function ingestDocument(doc, pages, { key } = {}) {
         onProgress: async (done, total) => {
           const pct = Math.round((done / total) * 80);
           if (pct - lastSaved >= 4 || done === total) {
+            if (Math.floor(pct / 16) !== Math.floor(lastSaved / 16)) console.log(`[ingest] embedded ${done}/${total} (rss ${mb()} MB)`);
             lastSaved = pct;
             await stage(doc, "embedding", pct);
           }
