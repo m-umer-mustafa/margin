@@ -7,10 +7,12 @@ import { connectDb } from "./db.js";
 import api from "./routes/api.js";
 import { warmUp } from "./ai/embeddings.js";
 import { seedIfEmpty } from "./seed/seed.js";
+import { failInterrupted } from "./lib/ingest.js";
 
 const PORT = Number(process.env.PORT || 4000);
 
 await connectDb();
+await failInterrupted();
 await warmUp();
 await seedIfEmpty();
 

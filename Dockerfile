@@ -10,6 +10,8 @@ RUN npm run build
 FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production
+# Keep V8 well inside the 512 MB free instance; the ONNX model needs the rest.
+ENV NODE_OPTIONS=--max-old-space-size=256
 COPY --from=build /app/package*.json ./
 COPY --from=build /app/server ./server
 COPY --from=build /app/client/dist ./client/dist

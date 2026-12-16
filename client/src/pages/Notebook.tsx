@@ -6,15 +6,12 @@ import AiKeyMenu from "../components/AiKeyMenu";
 import AnswerText from "../components/AnswerText";
 import SourceList from "../components/SourceList";
 import Flashcards from "../components/Flashcards";
+import { IndexingStatus, ReadyFlash } from "../components/IndexingStatus";
 import { api, ask, type Message, type NotebookDetail, type Source } from "../lib/api";
 
 type Tab = "ask" | "cards" | "ideas";
 
-const SUGGESTIONS = [
-  "What is the difference between a process and a thread?",
-  "Why does FIFO page replacement suffer from Belady's anomaly?",
-  "How does aging fix starvation?",
-];
+type PendingUpload = { key: string; name: string; stage: "uploading" | "reading"; progress: number };
 
 function InkDrop() {
   return (
@@ -36,10 +33,24 @@ export default function NotebookPage() {
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingUpload[]>([]);
+  const [justReady, setJustReady] = useState<Set<string>>(new Set());
+  const prevStatus = useRef<Map<string, string>>(new Map());
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => api.notebook(id).then(setNb), [id]);
+
+  // Remember which documents just went from processing to ready, for a one-off highlight.
+  useEffect(() => {
+    if (!nb) return;
+    const fresh = nb.documents.filter((d) => d.status === "ready" && prevStatus.current.get(d._id) === "processing").map((d) => d._id);
+    prevStatus.current = new Map(nb.documents.map((d) => [d._id, d.status]));
+    if (!fresh.length) return;
+    setJustReady((s) => new Set([...s, ...fresh]));
+    const t = setTimeout(() => setJustReady((s) => new Set([...s].filter((x) => !fresh.includes(x)))), 1600);
+    return () => clearTimeout(t);
+  }, [nb]);
 
   useEffect(() => {
     load();
@@ -53,7 +64,7 @@ export default function NotebookPage() {
   // Poll while any document is still being indexed.
   useEffect(() => {
     if (!nb?.documents.some((d) => d.status === "processing")) return;
-    const t = setInterval(load, 1500);
+    const t = setInterval(load, 1200);
     return () => clearInterval(t);
   }, [nb, load]);
 
@@ -84,14 +95,19 @@ export default function NotebookPage() {
   async function uploadFiles(files: FileList | null) {
     if (!files?.length) return;
     setUploadError(null);
-    for (const f of Array.from(files)) {
+    const list = Array.from(files).map((f, i) => ({ file: f, key: `${Date.now()}-${i}` }));
+    setPending((p) => [...list.map(({ file, key }) => ({ key, name: file.name.replace(/\.(pdf|txt|md)$/i, "").replace(/_+/g, " "), stage: "uploading" as const, progress: 0 })), ...p]);
+    const patch = (key: string, upd: Partial<PendingUpload>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...upd } : x)));
+    for (const { file, key } of list) {
       try {
-        await api.upload(id, f);
+        // Bytes on the wire are the first part; once sent, the server reads the pages before replying.
+        await api.upload(id, file, (f) => patch(key, f >= 1 ? { stage: "reading" } : { progress: f * 100 }));
+        await load();
       } catch (err) {
-        setUploadError((err as Error).message);
+        setUploadError(`${file.name}: ${(err as Error).message}`);
       }
+      setPending((p) => p.filter((x) => x.key !== key));
     }
-    load();
   }
 
   const onDrop = (e: DragEvent) => {
@@ -135,7 +151,20 @@ export default function NotebookPage() {
               dragging ? "scale-[1.02] border-ink bg-marker/40" : "border-ink/25 hover:border-ink/50"
             }`}
           >
-            <span className="block font-serif text-lg">Drop PDFs here</span>
+            <motion.svg
+              viewBox="0 0 24 24"
+              className="mx-auto mb-1 h-7 w-7 text-ink/70"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.6}
+              animate={dragging ? { y: [0, -5, 0] } : pending.length ? { y: [0, -3, 0] } : { y: 0 }}
+              transition={dragging || pending.length ? { duration: 0.9, repeat: Infinity, ease: "easeInOut" } : { duration: 0.2 }}
+              aria-hidden
+            >
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <path d="M14 3v5h5M12 17v-6m-2.5 2.5L12 11l2.5 2.5" />
+            </motion.svg>
+            <span className="block font-serif text-lg">{dragging ? "Let go to add it" : "Drop PDFs here"}</span>
             <span className="font-mono text-[11px] uppercase tracking-wider text-ink-soft">or click to browse · pdf, txt, md</span>
           </button>
           <input ref={fileRef} type="file" accept=".pdf,.txt,.md" multiple hidden onChange={(e) => uploadFiles(e.target.files)} />
@@ -144,6 +173,22 @@ export default function NotebookPage() {
           <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Documents</p>
           <ul className="space-y-2">
             <AnimatePresence initial={false}>
+              {pending.map((u) => (
+                <motion.li
+                  key={u.key}
+                  layout
+                  initial={{ opacity: 0, y: -10, rotate: -1.5 }}
+                  animate={{ opacity: 1, y: 0, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.97 }}
+                  transition={{ type: "spring", stiffness: 380, damping: 28 }}
+                  className="rounded-md bg-white/80 p-3 shadow-sm"
+                >
+                  <p className="line-clamp-2 font-serif leading-snug [overflow-wrap:anywhere]" title={u.name}>
+                    {u.name}
+                  </p>
+                  <IndexingStatus stage={u.stage} progress={u.progress} />
+                </motion.li>
+              ))}
               {nb.documents.map((d) => (
                 <motion.li
                   key={d._id}
@@ -151,27 +196,29 @@ export default function NotebookPage() {
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, x: -20 }}
-                  className="group rounded-md bg-white/80 p-3 shadow-sm"
+                  className="group relative overflow-hidden rounded-md bg-white/80 p-3 shadow-sm"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-serif leading-snug">{d.title}</p>
+                  {justReady.has(d._id) && <ReadyFlash />}
+                  <div className="relative flex items-start justify-between gap-2">
+                    <p className="line-clamp-2 min-w-0 font-serif leading-snug [overflow-wrap:anywhere]" title={d.title}>
+                      {d.title}
+                    </p>
                     <button
                       onClick={() => api.deleteDoc(d._id).then(load)}
-                      className="font-mono text-xs text-ink-soft opacity-0 transition group-hover:opacity-100 hover:text-margin"
+                      className="shrink-0 font-mono text-xs text-ink-soft opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 hover:text-margin"
                       aria-label={`Remove ${d.title}`}
                     >
                       remove
                     </button>
                   </div>
-                  <p className="mt-1 flex items-center gap-2 font-mono text-[11px] text-ink-soft">
-                    {d.status === "processing" && (
-                      <>
-                        <InkDrop /> reading and indexing...
-                      </>
-                    )}
-                    {d.status === "ready" && `${d.pageCount} pages · ${d.chunkCount} passages`}
-                    {d.status === "failed" && <span className="text-margin">{d.error}</span>}
-                  </p>
+                  {d.status === "processing" ? (
+                    <IndexingStatus stage={d.stage ?? "queued"} progress={d.progress} />
+                  ) : (
+                    <p className="relative mt-1 font-mono text-[11px] text-ink-soft">
+                      {d.status === "ready" && `${d.pageCount} pages · ${d.chunkCount} passages`}
+                      {d.status === "failed" && <span className="text-margin">{d.error}</span>}
+                    </p>
+                  )}
                 </motion.li>
               ))}
             </AnimatePresence>
@@ -210,7 +257,7 @@ export default function NotebookPage() {
                         </p>
                         <div className="mt-5 flex flex-col items-start gap-2">
                           {ready.length > 0 &&
-                            SUGGESTIONS.map((s) => (
+                            nb.suggestions.map((s) => (
                               <button key={s} onClick={() => submit(undefined, s)} className="marker rounded px-1 text-left font-serif text-lg">
                                 {s}
                               </button>

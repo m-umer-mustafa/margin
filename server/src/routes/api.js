@@ -3,9 +3,9 @@ import multer from "multer";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { Card, Chunk, Doc, Message, Notebook } from "../models/index.js";
-import { ingestDocument, readPages } from "../lib/ingest.js";
+import { enqueueIngest, readPages } from "../lib/ingest.js";
 import { hybridSearch } from "../lib/retrieval.js";
-import { extractiveAnswer } from "../lib/extractive.js";
+import { extractiveAnswer, pickTerm } from "../lib/extractive.js";
 import { review } from "../lib/srs.js";
 import { embedOne } from "../ai/embeddings.js";
 import { streamAnswer } from "../ai/claude.js";
@@ -66,7 +66,7 @@ router.get("/notebooks/:id", async (req, res) => {
     Card.countDocuments({ notebook: notebook._id }),
     Card.countDocuments({ notebook: notebook._id, due: { $lte: new Date() } }),
   ]);
-  res.json({ ...notebook, documents, totalCards, dueCards, claude: claudeAvailable(req.anthropicKey) });
+  res.json({ ...notebook, documents, totalCards, dueCards, suggestions: await suggestionsFor(notebook._id, documents), claude: claudeAvailable(req.anthropicKey) });
 });
 
 router.delete("/notebooks/:id", async (req, res) => {
@@ -81,6 +81,24 @@ router.delete("/notebooks/:id", async (req, res) => {
   res.status(204).end();
 });
 
+/** Starter questions drawn from the notebook's own material, not a fixed list. */
+async function suggestionsFor(notebookId, documents) {
+  const defs = await Card.find({ notebook: notebookId, front: /^What (is|are) / }).limit(3).lean();
+  const out = defs.map((c) => c.front);
+  for (const d of documents) {
+    if (d.status !== "ready") continue;
+    for (const idea of d.keyIdeas ?? []) {
+      if (out.length >= 3) return out;
+      const term = pickTerm(idea.text);
+      // Skip adjectives such as "American" or "Soviet"; they make odd questions.
+      const adjective = term && !term.includes(" ") && /(?:ican|ian|ese|ish|ean|ic|al)$|^Soviet$/.test(term);
+      const q = term && !adjective && !/^\d+$/.test(term) && `What do my notes say about ${term}?`;
+      if (q && !out.includes(q)) out.push(q);
+    }
+  }
+  return out;
+}
+
 /* ---------- documents ---------- */
 
 router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) => {
@@ -90,7 +108,7 @@ router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) 
   let title;
   if (req.file) {
     pages = await readPages(req.file);
-    title = req.body.title?.trim() || req.file.originalname.replace(/\.(pdf|txt|md)$/i, "");
+    title = req.body.title?.trim() || req.file.originalname.replace(/\.(pdf|txt|md)$/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
   } else {
     const parsed = z.object({ title: z.string().trim().min(1).max(120), text: z.string().min(50) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Upload a PDF, or paste at least a paragraph of text." });
@@ -100,7 +118,7 @@ router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) 
   const doc = await Doc.create({ notebook: notebook._id, title, pageCount: pages.length });
   notebook.updatedAt = new Date();
   await notebook.save();
-  ingestDocument(doc, pages, { key: req.anthropicKey }); // background; the client polls the document status
+  enqueueIngest(doc, pages, { key: req.anthropicKey }); // background, one at a time; the client polls the document status
   res.status(202).json(doc);
 });
 

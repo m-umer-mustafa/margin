@@ -19,6 +19,9 @@ const documentSchema = new Schema(
     wordCount: Number,
     chunkCount: Number,
     status: { type: String, enum: ["processing", "ready", "failed"], default: "processing" },
+    // While processing: queued -> embedding -> ideas -> cards, with progress 0-100.
+    stage: { type: String, default: "queued" },
+    progress: { type: Number, default: 0 },
     keyIdeas: [{ text: String, page: Number }],
     error: String,
   },

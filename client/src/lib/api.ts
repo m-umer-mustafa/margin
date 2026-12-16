@@ -1,3 +1,4 @@
+import { AI_KEY_HEADER, getAiKey } from "./aiKey";
 export type Notebook = {
   _id: string;
   title: string;
@@ -16,12 +17,14 @@ export type Doc = {
   wordCount?: number;
   chunkCount?: number;
   status: "processing" | "ready" | "failed";
+  stage?: "queued" | "embedding" | "ideas" | "cards" | "done";
+  progress?: number;
   keyIdeas: { text: string; page: number }[];
   error?: string;
   createdAt: string;
 };
 
-export type NotebookDetail = Notebook & { documents: Doc[]; totalCards: number; dueCards: number; claude: boolean };
+export type NotebookDetail = Notebook & { documents: Doc[]; totalCards: number; dueCards: number; suggestions: string[]; claude: boolean };
 
 export type Source = { document: string; docTitle: string; page: number; text: string; similarity: number };
 
@@ -56,11 +59,29 @@ export const api = {
     ),
   notebook: (id: string) => fetch(`/api/notebooks/${id}`).then((r) => json<NotebookDetail>(r)),
   deleteNotebook: (id: string) => fetch(`/api/notebooks/${id}`, { method: "DELETE" }).then((r) => json<void>(r)),
-  upload: (id: string, file: File) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return fetch(`/api/notebooks/${id}/documents`, { method: "POST", body: fd }).then((r) => json<Doc>(r));
-  },
+  /** XHR instead of fetch so the UI can show upload progress (fetch has no upload events). */
+  upload: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+    new Promise<Doc>((resolve, reject) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/notebooks/${id}/documents`);
+      const key = getAiKey();
+      if (key) xhr.setRequestHeader(AI_KEY_HEADER, key);
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+      xhr.onload = () => {
+        let body: { error?: string } & Partial<Doc> = {};
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          /* non-JSON error page */
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body as Doc);
+        else reject(new Error(body.error ?? (xhr.status === 502 ? "The server restarted. Try again in a minute." : `Upload failed (${xhr.status})`)));
+      };
+      xhr.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
+      xhr.send(fd);
+    }),
   paste: (id: string, title: string, text: string) =>
     fetch(`/api/notebooks/${id}/documents`, {
       method: "POST",
