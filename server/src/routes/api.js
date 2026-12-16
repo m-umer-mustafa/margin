@@ -8,10 +8,13 @@ import { hybridSearch } from "../lib/retrieval.js";
 import { extractiveAnswer } from "../lib/extractive.js";
 import { review } from "../lib/srs.js";
 import { embedOne } from "../ai/embeddings.js";
-import { claudeEnabled, streamAnswer } from "../ai/claude.js";
+import { streamAnswer } from "../ai/claude.js";
+import { addKeyRoutes, claudeAvailable, serverHasKey, userKey } from "../ai/userKey.js";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 const router = express.Router();
+router.use(userKey);
+addKeyRoutes(router);
 
 // Reject malformed ids up front instead of letting Mongoose throw a CastError.
 for (const name of ["id", "docId", "cardId"]) {
@@ -20,7 +23,7 @@ for (const name of ["id", "docId", "cardId"]) {
   );
 }
 
-router.get("/health", (_req, res) => res.json({ ok: true, claude: claudeEnabled }));
+router.get("/health", (req, res) => res.json({ ok: true, claude: claudeAvailable(req.anthropicKey), serverKey: serverHasKey }));
 
 /* ---------- notebooks ---------- */
 
@@ -63,7 +66,7 @@ router.get("/notebooks/:id", async (req, res) => {
     Card.countDocuments({ notebook: notebook._id }),
     Card.countDocuments({ notebook: notebook._id, due: { $lte: new Date() } }),
   ]);
-  res.json({ ...notebook, documents, totalCards, dueCards, claude: claudeEnabled });
+  res.json({ ...notebook, documents, totalCards, dueCards, claude: claudeAvailable(req.anthropicKey) });
 });
 
 router.delete("/notebooks/:id", async (req, res) => {
@@ -97,7 +100,7 @@ router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) 
   const doc = await Doc.create({ notebook: notebook._id, title, pageCount: pages.length });
   notebook.updatedAt = new Date();
   await notebook.save();
-  ingestDocument(doc, pages); // background; the client polls the document status
+  ingestDocument(doc, pages, { key: req.anthropicKey }); // background; the client polls the document status
   res.status(202).json(doc);
 });
 
@@ -150,14 +153,14 @@ router.post("/notebooks/:id/ask", async (req, res) => {
     send("sources", hits);
 
     let answer = "";
-    const mode = claudeEnabled ? "claude" : "extractive";
+    const mode = claudeAvailable(req.anthropicKey) ? "claude" : "extractive";
     if (!hits.length) {
       answer = "This notebook has no indexed notes yet. Upload a PDF first.";
       send("delta", answer);
-    } else if (claudeEnabled) {
+    } else if (mode === "claude") {
       const recent = await Message.find({ notebook: notebookId }).sort({ createdAt: -1 }).limit(4).lean();
       const history = recent.reverse().map((m) => ({ role: m.role, content: m.text }));
-      answer = await streamAnswer({ question, sources: hits, history, onText: (d) => send("delta", d), signal: abort.signal });
+      answer = await streamAnswer({ question, sources: hits, history, onText: (d) => send("delta", d), signal: abort.signal, key: req.anthropicKey });
     } else {
       answer = await extractiveAnswer(qv, hits, 4, question);
       // Stream the extractive answer word by word so both modes feel the same.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import Brand from "../components/Brand";
+import AiKeyMenu from "../components/AiKeyMenu";
 import AnswerText from "../components/AnswerText";
 import SourceList from "../components/SourceList";
 import Flashcards from "../components/Flashcards";
@@ -106,9 +107,7 @@ export default function NotebookPage() {
     <div className="min-h-screen">
       <header className="flex items-center justify-between border-b border-ink/10 px-6 py-4">
         <Brand />
-        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">
-          {nb.claude ? "Answers by Claude" : "Local mode: extractive answers"}
-        </span>
+        <AiKeyMenu />
       </header>
 
       <div className="grid lg:grid-cols-[17rem_1fr]">

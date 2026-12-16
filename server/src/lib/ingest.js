@@ -24,7 +24,7 @@ export async function readPages(file) {
  * The indexing pipeline: chunk -> embed -> store -> key ideas -> flashcards.
  * Runs in the background; the document's status tells the UI when it is ready.
  */
-export async function ingestDocument(doc, pages) {
+export async function ingestDocument(doc, pages, { key } = {}) {
   try {
     const chunks = chunkPages(pages);
     if (!chunks.length) throw new Error("No readable text found. Is this a scanned PDF?");
@@ -34,7 +34,7 @@ export async function ingestDocument(doc, pages) {
     );
     const ideas = await keyIdeas(chunks, 5);
 
-    let cards = await generateCards(doc.title, pages);
+    let cards = await generateCards(doc.title, pages, { key });
     let source = "claude";
     if (!cards.length) {
       cards = definitionCards(chunks);

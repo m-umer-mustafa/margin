@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import Brand from "../components/Brand";
+import AiKeyMenu from "../components/AiKeyMenu";
 import { api, type Notebook } from "../lib/api";
 
 const COVERS = ["#f4c542", "#7cc6a4", "#e88a6a", "#8fb3e8", "#c49be0", "#2f3b52"];
@@ -61,9 +62,12 @@ export default function Library() {
     <div className="min-h-screen">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <Brand />
-        <a href="https://github.com/m-umer-mustafa/margin" className="font-mono text-xs uppercase tracking-[0.2em] text-ink-soft hover:text-ink">
-          Source
-        </a>
+        <div className="flex items-center gap-6">
+          <AiKeyMenu />
+          <a href="https://github.com/m-umer-mustafa/margin" className="font-mono text-xs uppercase tracking-[0.2em] text-ink-soft hover:text-ink">
+            Source
+          </a>
+        </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 pb-20">
         <section className="grid gap-10 py-10 md:grid-cols-[1.2fr_1fr] md:items-end">

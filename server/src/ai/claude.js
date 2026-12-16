@@ -1,10 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { claudeClient } from "./userKey.js";
 
-// Claude is optional: with ANTHROPIC_API_KEY set, answers are written by Claude
-// from the retrieved passages. Without it, Margin falls back to an extractive
-// answer built from the same passages, so retrieval and citations still work.
-const client = process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
-export const claudeEnabled = Boolean(client);
+// Claude is optional: with an Anthropic API key (the visitor's own, or
+// ANTHROPIC_API_KEY on the server), answers are written by Claude from the
+// retrieved passages. Without one, Margin falls back to an extractive answer
+// built from the same passages, so retrieval and citations still work.
 const MODEL = "claude-opus-5-5";
 
 const ANSWER_SYSTEM = `You are Margin, a study assistant. Answer the student's question using ONLY the numbered source passages from their own notes.
@@ -20,7 +20,9 @@ function formatSources(sources) {
  * Streams an answer token by token. `onText` receives each text delta.
  * Returns the full answer text.
  */
-export async function streamAnswer({ question, sources, history = [], onText, signal }) {
+export async function streamAnswer({ question, sources, history = [], onText, signal, key }) {
+  const client = claudeClient(key);
+  if (!client) throw new Error("Claude is not available.");
   const stream = client.beta.messages.stream(
     {
       model: MODEL,
@@ -49,7 +51,8 @@ export async function streamAnswer({ question, sources, history = [], onText, si
 }
 
 /** Asks Claude for flashcards as strict JSON. Returns [] on any failure. */
-export async function generateCards(docTitle, pages, count = 12) {
+export async function generateCards(docTitle, pages, { count = 12, key } = {}) {
+  const client = claudeClient(key);
   if (!client) return [];
   const text = pages.map((p) => `--- page ${p.page} ---\n${p.text}`).join("\n").slice(0, 60000);
   try {
@@ -92,7 +95,7 @@ export async function generateCards(docTitle, pages, count = 12) {
     const raw = response.content.find((b) => b.type === "text")?.text ?? "{}";
     return JSON.parse(raw).cards ?? [];
   } catch (error) {
-    if (error instanceof Anthropic.APIError) console.warn(`[claude] API error ${error.status}: ${error.message}`);
+    if (error instanceof Anthropic.APIError) console.warn(`[claude] API error ${error.status}`);
     else console.warn("[claude] card generation failed:", error.message);
     return [];
   }

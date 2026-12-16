@@ -5,6 +5,9 @@ import { MotionConfig } from "motion/react";
 import "./index.css";
 import Library from "./pages/Library";
 import NotebookPage from "./pages/Notebook";
+import { installAiKeyFetch } from "./lib/aiKey";
+
+installAiKeyFetch();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
