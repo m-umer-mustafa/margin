@@ -33,4 +33,6 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: status === 413 ? "That file is over 15 MB." : "Something went wrong." });
 });
 
-app.listen(PORT, () => console.log(`[server] listening on http://localhost:${PORT}`));
+app.listen(PORT, () =>
+  console.log(`[server] listening on http://localhost:${PORT} (rss ${Math.round(process.memoryUsage().rss / 1048576)} MB)`),
+);

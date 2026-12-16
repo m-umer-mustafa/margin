@@ -12,6 +12,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 # Keep V8 well inside the 512 MB free instance; the ONNX model needs the rest.
 ENV NODE_OPTIONS=--max-old-space-size=256
+# glibc gives every native thread its own malloc arena; cap them so RSS stays flat.
+ENV MALLOC_ARENA_MAX=2
 COPY --from=build /app/package*.json ./
 COPY --from=build /app/server ./server
 COPY --from=build /app/client/dist ./client/dist

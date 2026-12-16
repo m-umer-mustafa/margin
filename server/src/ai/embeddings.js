@@ -10,9 +10,16 @@ let extractorPromise = null;
 export function warmUp() {
   extractorPromise ??= pipeline("feature-extraction", MODEL, {
     dtype: "q8",
-    // The free host has 512 MB. ONNX's memory arena keeps every peak allocation
-    // reserved for the life of the process, so turn it off.
-    session_options: { enableCpuMemArena: false, enableMemPattern: false },
+    // The free host has 512 MB and a fraction of one CPU. ONNX's memory arena keeps every
+    // peak allocation reserved, and by default it starts a thread per host core (dozens on a
+    // shared Linux box), each with its own buffers. One thread, no arena.
+    session_options: {
+      enableCpuMemArena: false,
+      enableMemPattern: false,
+      intraOpNumThreads: 1,
+      interOpNumThreads: 1,
+      executionMode: "sequential",
+    },
   });
   return extractorPromise;
 }

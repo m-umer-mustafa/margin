@@ -25,7 +25,15 @@ export async function readPages(file) {
   return pages;
 }
 
-const stage = (doc, stage, progress) => Doc.updateOne({ _id: doc._id }, { stage, progress }).catch(() => {});
+const mb = () => Math.round(process.memoryUsage().rss / 1048576);
+let lastLogged = "";
+const stage = (doc, stage, progress) => {
+  if (stage !== lastLogged) {
+    lastLogged = stage;
+    console.log(`[ingest] ${stage} (rss ${mb()} MB)`);
+  }
+  return Doc.updateOne({ _id: doc._id }, { stage, progress }).catch(() => {});
+};
 
 /**
  * The indexing pipeline: chunk -> embed -> store -> key ideas -> flashcards.
@@ -82,7 +90,7 @@ export async function ingestDocument(doc, pages, { key } = {}) {
         keyIdeas: ideas.slice(0, 5),
       },
     );
-    console.log(`[ingest] "${doc.title}": ${chunks.length} chunks, ${cards.length} ${source} cards`);
+    console.log(`[ingest] "${doc.title}": ${chunks.length} chunks, ${cards.length} ${source} cards (rss ${mb()} MB)`);
   } catch (error) {
     console.error("[ingest] failed:", error);
     await Doc.updateOne({ _id: doc._id }, { status: "failed", error: error.message });
