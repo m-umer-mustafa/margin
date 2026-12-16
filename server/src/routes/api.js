@@ -3,7 +3,7 @@ import multer from "multer";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { Card, Chunk, Doc, Message, Notebook } from "../models/index.js";
-import { enqueueIngest, readPages } from "../lib/ingest.js";
+import { enqueueIngest } from "../lib/ingest.js";
 import { hybridSearch } from "../lib/retrieval.js";
 import { extractiveAnswer, pickTerm } from "../lib/extractive.js";
 import { review } from "../lib/srs.js";
@@ -104,21 +104,23 @@ async function suggestionsFor(notebookId, documents) {
 router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) => {
   const notebook = await Notebook.findById(req.params.id);
   if (!notebook) return res.status(404).json({ error: "Notebook not found." });
-  let pages;
+  let file;
   let title;
   if (req.file) {
-    pages = await readPages(req.file);
+    file = req.file;
     title = req.body.title?.trim() || req.file.originalname.replace(/\.(pdf|txt|md)$/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
   } else {
     const parsed = z.object({ title: z.string().trim().min(1).max(120), text: z.string().min(50) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Upload a PDF, or paste at least a paragraph of text." });
-    pages = await readPages({ originalname: "paste.txt", mimetype: "text/plain", buffer: Buffer.from(parsed.data.text) });
+    file = { originalname: "paste.txt", mimetype: "text/plain", buffer: Buffer.from(parsed.data.text) };
     title = parsed.data.title;
   }
-  const doc = await Doc.create({ notebook: notebook._id, title, pageCount: pages.length });
+  // Answer as soon as the bytes are here. Reading a long PDF on a small instance can take a
+  // minute, and the document should be on screen (with its progress) for all of it.
+  const doc = await Doc.create({ notebook: notebook._id, title, stage: "queued" });
   notebook.updatedAt = new Date();
   await notebook.save();
-  enqueueIngest(doc, pages, { key: req.anthropicKey }); // background, one at a time; the client polls the document status
+  enqueueIngest(doc, file, { key: req.anthropicKey }); // background, one at a time; the client polls the document status
   res.status(202).json(doc);
 });
 

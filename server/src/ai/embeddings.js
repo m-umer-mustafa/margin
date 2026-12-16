@@ -35,6 +35,8 @@ export async function embed(texts, { batchSize = 8, onProgress } = {}) {
     for (let r = 0; r < rows; r++) out.push(Array.from(t.data.subarray(r * dims, (r + 1) * dims)));
     t.dispose?.();
     await onProgress?.(Math.min(i + batchSize, texts.length), texts.length);
+    // Breathe between batches: on a fraction of a CPU this lets page requests through.
+    await new Promise((r) => setTimeout(r, 100));
   }
   return out;
 }

@@ -1,22 +1,32 @@
-import { extractText, getDocumentProxy } from "unpdf";
+import { Worker } from "node:worker_threads";
 import { Card, Chunk, Doc } from "../models/index.js";
 import { embed } from "../ai/embeddings.js";
 import { generateCards } from "../ai/claude.js";
 import { chunkPages, clean } from "./text.js";
 import { clozeCards, definitionCards, keyIdeas } from "./extractive.js";
 
+/** pdf.js parsing is synchronous, so it runs in a worker and the server keeps answering requests. */
+function extractPdfText(buffer) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./pdf-worker.js", import.meta.url), {
+      workerData: buffer,
+      resourceLimits: { maxOldGenerationSizeMb: 128 },
+    });
+    worker.once("message", (text) => {
+      resolve(text);
+      worker.terminate();
+    });
+    worker.once("error", reject);
+    worker.once("exit", (code) => code !== 0 && reject(new Error(`The PDF reader stopped (code ${code}).`)));
+  });
+}
+
 /** Turns an uploaded file into [{ page, text }]. PDFs keep real page numbers. */
 export async function readPages(file) {
   const name = file.originalname.toLowerCase();
   if (file.mimetype === "application/pdf" || name.endsWith(".pdf")) {
-    const pdf = await getDocumentProxy(new Uint8Array(file.buffer));
-    try {
-      const { text } = await extractText(pdf, { mergePages: false });
-      return text.map((t, i) => ({ page: i + 1, text: clean(t) })).filter((p) => p.text.length > 0);
-    } finally {
-      // Free pdf.js page objects right away instead of waiting for GC.
-      await (pdf.destroy?.() ?? pdf.loadingTask?.destroy?.() ?? pdf.cleanup?.());
-    }
+    const text = await extractPdfText(file.buffer);
+    return text.map((t, i) => ({ page: i + 1, text: clean(t) })).filter((p) => p.text.length > 0);
   }
   // Plain text or Markdown: treat every ~450 words as a "page" so citations stay useful.
   const words = clean(file.buffer.toString("utf8")).split(/\s+/);
@@ -100,8 +110,19 @@ export async function ingestDocument(doc, pages, { key } = {}) {
 
 // One document at a time: two embedding runs in parallel can push the 512 MB host over its limit.
 let queue = Promise.resolve();
-export function enqueueIngest(doc, pages, opts) {
-  queue = queue.then(() => ingestDocument(doc, pages, opts));
+export function enqueueIngest(doc, file, opts) {
+  queue = queue.then(async () => {
+    let pages;
+    try {
+      await stage(doc, "reading", 0);
+      pages = await readPages(file);
+    } catch (error) {
+      console.error("[ingest] could not read file:", error);
+      await Doc.updateOne({ _id: doc._id }, { status: "failed", error: "Could not read this file. Is it a valid PDF?" });
+      return;
+    }
+    await ingestDocument(doc, pages, opts);
+  });
   return queue;
 }
 

@@ -34,6 +34,8 @@ export default function NotebookPage() {
   const [dragging, setDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingUpload[]>([]);
+  // Files go up one at a time; show the one on the wire (or just sent) in the drop zone.
+  const sending = pending.find((p) => p.stage === "reading") ?? pending.find((p) => p.progress > 0) ?? pending[pending.length - 1];
   const [justReady, setJustReady] = useState<Set<string>>(new Set());
   const prevStatus = useRef<Map<string, string>>(new Map());
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,8 +66,19 @@ export default function NotebookPage() {
   // Poll while any document is still being indexed.
   useEffect(() => {
     if (!nb?.documents.some((d) => d.status === "processing")) return;
-    const t = setInterval(load, 1200);
-    return () => clearInterval(t);
+    // One request at a time: the next poll is scheduled only after this one answers (nb changes
+    // and the effect re-runs), so a busy server never gets a pile of overlapping requests.
+    let alive = true;
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () =>
+      load().catch(() => {
+        if (alive) t = setTimeout(tick, 4000);
+      });
+    t = setTimeout(tick, 1500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
   }, [nb, load]);
 
   useEffect(() => {
@@ -92,7 +105,7 @@ export default function NotebookPage() {
     setBusy(false);
   }
 
-  async function uploadFiles(files: FileList | null) {
+  async function uploadFiles(files: FileList | File[] | null) {
     if (!files?.length) return;
     setUploadError(null);
     const list = Array.from(files).map((f, i) => ({ file: f, key: `${Date.now()}-${i}` }));
@@ -147,13 +160,22 @@ export default function NotebookPage() {
 
           <button
             onClick={() => fileRef.current?.click()}
-            className={`mb-5 w-full rounded-lg border-2 border-dashed px-4 py-5 text-center transition ${
-              dragging ? "scale-[1.02] border-ink bg-marker/40" : "border-ink/25 hover:border-ink/50"
+            className={`relative mb-5 w-full overflow-hidden rounded-lg border-2 border-dashed px-4 py-5 text-center transition ${
+              dragging ? "scale-[1.02] border-ink bg-marker/40" : sending ? "border-ink/50" : "border-ink/25 hover:border-ink/50"
             }`}
           >
+            {sending && (
+              <motion.span
+                aria-hidden
+                className="absolute inset-y-0 left-0 bg-marker/45"
+                initial={{ width: 0 }}
+                animate={{ width: sending.stage === "uploading" ? `${sending.progress}%` : "100%" }}
+                transition={{ type: "spring", stiffness: 90, damping: 20 }}
+              />
+            )}
             <motion.svg
               viewBox="0 0 24 24"
-              className="mx-auto mb-1 h-7 w-7 text-ink/70"
+              className="relative mx-auto mb-1 h-7 w-7 text-ink/70"
               fill="none"
               stroke="currentColor"
               strokeWidth={1.6}
@@ -164,10 +186,30 @@ export default function NotebookPage() {
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
               <path d="M14 3v5h5M12 17v-6m-2.5 2.5L12 11l2.5 2.5" />
             </motion.svg>
-            <span className="block font-serif text-lg">{dragging ? "Let go to add it" : "Drop PDFs here"}</span>
-            <span className="font-mono text-[11px] uppercase tracking-wider text-ink-soft">or click to browse · pdf, txt, md</span>
+            {sending ? (
+              <>
+                <span className="relative block font-serif text-lg">
+                  {sending.stage === "uploading" ? `Sending ${Math.round(sending.progress)}%` : "Received, opening it..."}
+                </span>
+                <span className="relative block truncate font-mono text-[11px] text-ink-soft" title={sending.name}>
+                  {sending.name}
+                  {pending.length > 1 && ` + ${pending.length - 1} more`}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="relative block font-serif text-lg">{dragging ? "Let go to add it" : "Drop PDFs here"}</span>
+                <span className="relative font-mono text-[11px] uppercase tracking-wider text-ink-soft">or click to browse · pdf, txt, md</span>
+              </>
+            )}
           </button>
-          <input ref={fileRef} type="file" accept=".pdf,.txt,.md" multiple hidden onChange={(e) => uploadFiles(e.target.files)} />
+          <input ref={fileRef} type="file" accept=".pdf,.txt,.md" multiple hidden onChange={(e) => {
+              // Copy the list, then clear the input so choosing the same file again still fires.
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              uploadFiles(files);
+            }}
+          />
           {uploadError && <p className="mb-3 text-sm text-margin">{uploadError}</p>}
 
           <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Documents</p>
