@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Newsreader", Georgia, serif;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-paper: #f7f2e8;
+  --color-paper-2: #efe8da;
+  --color-ink: #1d2433;
+  --color-ink-soft: #4a5468;
+  --color-rule: #d6e0ee;
+  --color-margin: #d9534f;
+  --color-marker: #ffe066;
+  --color-mint: #7cc6a4;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Ruled notebook paper with a red margin line */
+.ruled {
+  background-color: #fffdf8;
+  background-image:
+    linear-gradient(90deg, transparent 47px, rgb(217 83 79 / 0.55) 47px, rgb(217 83 79 / 0.55) 49px, transparent 49px),
+    repeating-linear-gradient(180deg, transparent 0 31px, var(--color-rule) 31px 32px);
+}
+
+/* Highlighter stroke that sweeps in from the left */
+.marker {
+  background-image: linear-gradient(100deg, rgb(255 224 102 / 0) 0%, rgb(255 224 102 / 0.9) 4%, rgb(255 214 80 / 0.85) 96%, rgb(255 224 102 / 0) 100%);
+  background-repeat: no-repeat;
+  background-size: 0% 72%;
+  background-position: 0 70%;
+  transition: background-size 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.marker.on,
+.marker:hover,
+.group:hover .marker {
+  background-size: 100% 72%;
+}
+
+.paper-shadow {
+  box-shadow:
+    0 1px 0 rgb(29 36 51 / 0.04),
+    0 12px 30px -12px rgb(29 36 51 / 0.25);
+}
+
+.flip-scene {
+  perspective: 1400px;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marker {
+    transition: none;
+  }
+}

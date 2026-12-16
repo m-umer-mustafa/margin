@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useParams } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
+import Brand from "../components/Brand";
+import AnswerText from "../components/AnswerText";
+import SourceList from "../components/SourceList";
+import Flashcards from "../components/Flashcards";
+import { api, ask, type Message, type NotebookDetail, type Source } from "../lib/api";
+
+type Tab = "ask" | "cards" | "ideas";
+
+const SUGGESTIONS = [
+  "What is the difference between a process and a thread?",
+  "Why does FIFO page replacement suffer from Belady's anomaly?",
+  "How does aging fix starvation?",
+];
+
+function InkDrop() {
+  return (
+    <span className="relative inline-flex h-3 w-3">
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ink/40" />
+      <span className="relative inline-flex h-3 w-3 rounded-full bg-ink" />
+    </span>
+  );
+}
+
+export default function NotebookPage() {
+  const { id = "" } = useParams();
+  const [nb, setNb] = useState<NotebookDetail | null>(null);
+  const [tab, setTab] = useState<Tab>("ask");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [question, setQuestion] = useState("");
+  const [sources, setSources] = useState<Source[]>([]);
+  const [activeCite, setActiveCite] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(() => api.notebook(id).then(setNb), [id]);
+
+  useEffect(() => {
+    load();
+    api.messages(id).then((m) => {
+      setMessages(m);
+      const lastSources = [...m].reverse().find((x) => x.sources?.length)?.sources;
+      if (lastSources) setSources(lastSources);
+    });
+  }, [id, load]);
+
+  // Poll while any document is still being indexed.
+  useEffect(() => {
+    if (!nb?.documents.some((d) => d.status === "processing")) return;
+    const t = setInterval(load, 1500);
+    return () => clearInterval(t);
+  }, [nb, load]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  async function submit(e?: FormEvent, preset?: string) {
+    e?.preventDefault();
+    const q = (preset ?? question).trim();
+    if (!q || busy) return;
+    setQuestion("");
+    setBusy(true);
+    setMessages((m) => [...m, { role: "user", text: q }, { role: "assistant", text: "", pending: true }]);
+    const patchLast = (fn: (m: Message) => Message) => setMessages((ms) => [...ms.slice(0, -1), fn(ms[ms.length - 1])]);
+    await ask(id, q, {
+      onSources: (s) => {
+        setSources(s);
+        patchLast((m) => ({ ...m, sources: s }));
+      },
+      onDelta: (t) => patchLast((m) => ({ ...m, text: m.text + t })),
+      onDone: (mode) => patchLast((m) => ({ ...m, pending: false, mode })),
+      onError: (msg) => patchLast((m) => ({ ...m, pending: false, text: `Something went wrong: ${msg}` })),
+    }).catch((err) => patchLast((m) => ({ ...m, pending: false, text: `Something went wrong: ${err.message}` })));
+    setBusy(false);
+  }
+
+  async function uploadFiles(files: FileList | null) {
+    if (!files?.length) return;
+    setUploadError(null);
+    for (const f of Array.from(files)) {
+      try {
+        await api.upload(id, f);
+      } catch (err) {
+        setUploadError((err as Error).message);
+      }
+    }
+    load();
+  }
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    uploadFiles(e.dataTransfer.files);
+  };
+
+  if (!nb) return <div className="grid min-h-screen place-items-center font-serif text-xl text-ink-soft">Opening notebook...</div>;
+  const ready = nb.documents.filter((d) => d.status === "ready");
+
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between border-b border-ink/10 px-6 py-4">
+        <Brand />
+        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">
+          {nb.claude ? "Answers by Claude" : "Local mode: extractive answers"}
+        </span>
+      </header>
+
+      <div className="grid lg:grid-cols-[17rem_1fr]">
+        {/* Left rail: documents */}
+        <aside
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          className="border-r border-ink/10 bg-paper-2/60 p-5 lg:min-h-[calc(100vh-65px)]"
+        >
+          <div className="mb-5 flex items-center gap-3">
+            <span className="h-10 w-3 rounded-sm" style={{ background: nb.color }} />
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">{nb.subject || "Notebook"}</p>
+              <h1 className="font-serif text-2xl leading-tight">{nb.title}</h1>
+            </div>
+          </div>
+
+          <button
+            onClick={() => fileRef.current?.click()}
+            className={`mb-5 w-full rounded-lg border-2 border-dashed px-4 py-5 text-center transition ${
+              dragging ? "scale-[1.02] border-ink bg-marker/40" : "border-ink/25 hover:border-ink/50"
+            }`}
+          >
+            <span className="block font-serif text-lg">Drop PDFs here</span>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-ink-soft">or click to browse · pdf, txt, md</span>
+          </button>
+          <input ref={fileRef} type="file" accept=".pdf,.txt,.md" multiple hidden onChange={(e) => uploadFiles(e.target.files)} />
+          {uploadError && <p className="mb-3 text-sm text-margin">{uploadError}</p>}
+
+          <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Documents</p>
+          <ul className="space-y-2">
+            <AnimatePresence initial={false}>
+              {nb.documents.map((d) => (
+                <motion.li
+                  key={d._id}
+                  layout
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -20 }}
+                  className="group rounded-md bg-white/80 p-3 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-serif leading-snug">{d.title}</p>
+                    <button
+                      onClick={() => api.deleteDoc(d._id).then(load)}
+                      className="font-mono text-xs text-ink-soft opacity-0 transition group-hover:opacity-100 hover:text-margin"
+                      aria-label={`Remove ${d.title}`}
+                    >
+                      remove
+                    </button>
+                  </div>
+                  <p className="mt-1 flex items-center gap-2 font-mono text-[11px] text-ink-soft">
+                    {d.status === "processing" && (
+                      <>
+                        <InkDrop /> reading and indexing...
+                      </>
+                    )}
+                    {d.status === "ready" && `${d.pageCount} pages · ${d.chunkCount} passages`}
+                    {d.status === "failed" && <span className="text-margin">{d.error}</span>}
+                  </p>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ul>
+        </aside>
+
+        {/* Main */}
+        <main className="min-w-0">
+          <nav className="flex gap-6 border-b border-ink/10 px-8">
+            {(
+              [
+                ["ask", "Ask"],
+                ["cards", `Flashcards${nb.dueCards ? ` · ${nb.dueCards} due` : ""}`],
+                ["ideas", "Key ideas"],
+              ] as [Tab, string][]
+            ).map(([t, label]) => (
+              <button key={t} onClick={() => setTab(t)} className="relative rounded py-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ink/40">
+                <span className={tab === t ? "text-ink" : "text-ink-soft hover:text-ink"}>{label}</span>
+                {tab === t && <motion.span layoutId="tab" className="absolute inset-x-0 -bottom-px h-0.5 bg-ink" />}
+              </button>
+            ))}
+          </nav>
+
+          <AnimatePresence mode="wait">
+            {tab === "ask" && (
+              <motion.div key="ask" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="grid xl:grid-cols-[1fr_22rem]">
+                <section className="ruled flex min-h-[calc(100vh-122px)] flex-col pl-16 pr-8">
+                  <div className="flex-1 space-y-8 py-8">
+                    {messages.length === 0 && (
+                      <div className="pt-6">
+                        <h2 className="font-serif text-4xl">What do you want to understand?</h2>
+                        <p className="mt-2 font-serif text-lg italic text-ink-soft">
+                          {ready.length
+                            ? `Searching ${ready.length} document${ready.length > 1 ? "s" : ""}. Try one of these:`
+                            : "Upload a PDF on the left to get started."}
+                        </p>
+                        <div className="mt-5 flex flex-col items-start gap-2">
+                          {ready.length > 0 &&
+                            SUGGESTIONS.map((s) => (
+                              <button key={s} onClick={() => submit(undefined, s)} className="marker rounded px-1 text-left font-serif text-lg">
+                                {s}
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+                    {messages.map((m, i) =>
+                      m.role === "user" ? (
+                        <motion.p
+                          key={i}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="font-serif text-2xl font-semibold leading-snug"
+                        >
+                          {m.text}
+                        </motion.p>
+                      ) : (
+                        <motion.div key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="max-w-3xl">
+                          {m.text ? (
+                            <AnswerText
+                              text={m.text}
+                              active={activeCite}
+                              onCite={(n) => {
+                                if (m.sources) setSources(m.sources);
+                                setActiveCite(n);
+                              }}
+                              streaming={m.pending}
+                            />
+                          ) : (
+                            <p className="flex items-center gap-3 font-serif italic text-ink-soft">
+                              <InkDrop /> Searching your notes...
+                            </p>
+                          )}
+                        </motion.div>
+                      ),
+                    )}
+                    <div ref={endRef} />
+                  </div>
+                  <form onSubmit={submit} className="sticky bottom-0 -ml-16 -mr-8 border-t border-ink/10 bg-paper/95 px-8 py-4 pl-16 backdrop-blur">
+                    <div className="flex items-center gap-3 rounded-full border border-ink/20 bg-white px-5 py-2 shadow-sm focus-within:border-ink">
+                      <input
+                        value={question}
+                        onChange={(e) => setQuestion(e.target.value)}
+                        placeholder="Ask anything about your notes..."
+                        className="flex-1 bg-transparent py-2 font-serif text-lg outline-none"
+                        disabled={!ready.length}
+                      />
+                      <button disabled={busy || !question.trim()} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-paper transition active:scale-[0.97] disabled:opacity-30">
+                        Ask
+                      </button>
+                    </div>
+                  </form>
+                </section>
+                <aside className="border-l border-ink/10 bg-paper p-6">
+                  <p className="mb-4 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Sources</p>
+                  <SourceList
+                    sources={sources}
+                    active={activeCite}
+                    onHover={setActiveCite}
+                    answer={[...messages].reverse().find((m) => m.role === "assistant" && m.sources === sources)?.text}
+                  />
+                </aside>
+              </motion.div>
+            )}
+
+            {tab === "cards" && (
+              <motion.div key="cards" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="p-8">
+                <Flashcards notebookId={id} onReviewed={load} />
+              </motion.div>
+            )}
+
+            {tab === "ideas" && (
+              <motion.div key="ideas" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="max-w-4xl space-y-10 p-8">
+                {ready.map((d) => (
+                  <section key={d._id}>
+                    <h3 className="mb-1 font-serif text-2xl">{d.title}</h3>
+                    <p className="mb-4 font-mono text-[11px] uppercase tracking-wider text-ink-soft">
+                      {d.wordCount?.toLocaleString()} words · the most representative sentences, picked with embeddings
+                    </p>
+                    <ol className="space-y-3">
+                      {d.keyIdeas.map((k, i) => (
+                        <motion.li
+                          key={i}
+                          initial={{ opacity: 0, x: -10 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: i * 0.08 }}
+                          className="grid grid-cols-[2rem_1fr_3rem] gap-3 font-serif text-lg leading-7"
+                        >
+                          <span className="font-mono text-sm text-margin">{String(i + 1).padStart(2, "0")}</span>
+                          <span className="marker">{k.text}</span>
+                          <span className="text-right font-mono text-xs text-ink-soft">p.{k.page}</span>
+                        </motion.li>
+                      ))}
+                    </ol>
+                  </section>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+      </div>
+    </div>
+  );
+}
