@@ -1,5 +1,7 @@
 # Margin
 
+**Live demo:** https://margin-vs4t.onrender.com. Hosted on Render's free tier, so the first request after a quiet spell can take up to a minute while the server wakes up.
+
 **An AI study notebook. Upload your lecture PDFs, ask questions, and get answers cited to the page. Then review with spaced-repetition flashcards built from the same notes.**
 
 ![Ask your notes](docs/screenshots/02-ask.png)
