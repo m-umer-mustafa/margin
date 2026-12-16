@@ -10,6 +10,12 @@ const GRADES = [
   { grade: 5, label: "Easy", key: "4", cls: "border-ink text-ink hover:bg-marker" },
 ];
 
+/** Long cards (fill-in-the-blank sentences) get smaller type so they fit the card on a phone. */
+function faceSize(text: string, face: "front" | "back") {
+  const n = text.length;
+  if (face === "front") return n < 60 ? "text-2xl sm:text-3xl" : n < 150 ? "text-xl sm:text-2xl" : "text-lg sm:text-xl";
+  return n < 80 ? "text-xl sm:text-2xl" : n < 180 ? "text-lg sm:text-xl" : "text-base sm:text-lg";
+}
 export default function Flashcards({ notebookId, onReviewed }: { notebookId: string; onReviewed: () => void }) {
   const [queue, setQueue] = useState<Card[] | null>(null);
   const [all, setAll] = useState<Card[]>([]);
@@ -52,10 +58,10 @@ export default function Flashcards({ notebookId, onReviewed }: { notebookId: str
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1 rounded-full bg-paper-2 p-1 font-mono text-xs uppercase tracking-wider">
           {(["review", "browse"] as const).map((m) => (
-            <button key={m} onClick={() => setMode(m)} className={`rounded-full px-4 py-1.5 transition ${mode === m ? "bg-ink text-paper" : "text-ink-soft"}`}>
+            <button key={m} onClick={() => setMode(m)} className={`whitespace-nowrap rounded-full px-3 py-1.5 transition sm:px-4 ${mode === m ? "bg-ink text-paper" : "text-ink-soft"}`}>
               {m === "review" ? "Review due" : `All cards (${all.length})`}
             </button>
           ))}
@@ -90,20 +96,23 @@ export default function Flashcards({ notebookId, onReviewed }: { notebookId: str
                     animate={{ rotateY: flipped ? 180 : 0 }}
                     transition={{ type: "spring", stiffness: 180, damping: 22 }}
                     style={{ transformStyle: "preserve-3d" }}
-                    className="relative block h-80 w-full text-left"
+                    className="relative block h-[22rem] w-full text-left sm:h-80"
                     aria-label={flipped ? "Show question" : "Show answer"}
                   >
-                    <div className="ruled paper-shadow backface-hidden absolute inset-0 flex flex-col rounded-xl p-8 pl-20">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Question · {card.document?.title} · p.{card.page}</span>
-                      <p className="my-auto font-serif text-3xl leading-snug">{card.front}</p>
-                      <span className="font-mono text-xs text-ink-soft">Click or press Space to flip</span>
+                    <div className="ruled paper-shadow backface-hidden absolute inset-0 flex flex-col gap-3 rounded-xl p-5 pl-14 sm:p-8 sm:pl-20">
+                      <span className="line-clamp-2 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Question · {card.document?.title} · p.{card.page}</span>
+                      <p className={`my-auto min-h-0 overflow-y-auto font-serif leading-snug [overflow-wrap:anywhere] ${faceSize(card.front, "front")}`}>{card.front}</p>
+                      <span className="font-mono text-xs text-ink-soft">
+                        <span className="[@media(hover:none)]:hidden">Click or press Space to flip</span>
+                        <span className="hidden [@media(hover:none)]:inline">Tap to flip</span>
+                      </span>
                     </div>
                     <div
-                      className="paper-shadow backface-hidden absolute inset-0 flex flex-col rounded-xl bg-ink p-8 text-paper"
+                      className="paper-shadow backface-hidden absolute inset-0 flex flex-col gap-3 rounded-xl bg-ink p-5 text-paper sm:p-8"
                       style={{ transform: "rotateY(180deg)" }}
                     >
                       <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-paper/60">Answer</span>
-                      <p className="my-auto font-serif text-2xl leading-relaxed">{card.back}</p>
+                      <p className={`my-auto min-h-0 overflow-y-auto font-serif leading-relaxed [overflow-wrap:anywhere] ${faceSize(card.back, "back")}`}>{card.back}</p>
                       <span className="font-mono text-xs text-paper/50">{card.source === "claude" ? "Written by Claude from your notes" : "Extracted from your notes"}</span>
                     </div>
                   </motion.button>
@@ -112,12 +121,13 @@ export default function Flashcards({ notebookId, onReviewed }: { notebookId: str
             </div>
             <AnimatePresence>
               {flipped && (
-                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-6 grid grid-cols-4 gap-3">
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-6 grid grid-cols-4 gap-2 sm:gap-3">
                   {GRADES.map((g) => (
-                    <button key={g.grade} onClick={() => grade(g.grade)} className={`rounded-lg border-2 bg-white py-3 transition active:scale-[0.97] ${g.cls}`}>
-                      <span className="block font-medium">{g.label}</span>
-                      <span className="block font-mono text-xs opacity-70">
-                        {intervalLabel(nextInterval(card, g.grade))} · {g.key}
+                    <button key={g.grade} onClick={() => grade(g.grade)} className={`rounded-lg border-2 bg-white px-1 py-3 transition active:scale-[0.97] ${g.cls}`}>
+                      <span className="block text-sm font-medium sm:text-base">{g.label}</span>
+                      <span className="block font-mono text-[11px] opacity-70 sm:text-xs">
+                        {intervalLabel(nextInterval(card, g.grade))}
+                        <span className="hidden sm:inline"> · {g.key}</span>
                       </span>
                     </button>
                   ))}

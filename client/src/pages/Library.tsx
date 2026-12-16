@@ -25,17 +25,17 @@ function Cover({ nb, index, onRemove }: { nb: Notebook; index: number; onRemove:
       <Link
         to={`/n/${nb._id}`}
         tabIndex={confirming ? -1 : undefined}
-        className="paper-shadow relative block aspect-[3/4] overflow-hidden rounded-r-xl rounded-l-sm p-5"
+        className="paper-shadow relative block aspect-[3/4] overflow-hidden rounded-r-xl rounded-l-sm p-3 sm:p-5"
         style={{ background: nb.color, color: dark ? "#f7f2e8" : "#1d2433" }}
       >
         <span className="absolute inset-y-0 left-0 w-3 bg-black/15" />
         <span className="absolute inset-y-0 left-3 w-px bg-white/30" />
-        <div className="ml-3 flex h-full flex-col">
-          <span className="pr-8 font-mono text-[11px] uppercase tracking-[0.2em] opacity-70">{nb.subject || "Notebook"}</span>
-          <div className="mt-3 rounded-md bg-white/85 px-3 py-2 text-ink shadow-sm">
-            <h3 className="line-clamp-3 font-serif text-2xl font-semibold leading-tight [overflow-wrap:anywhere]">{nb.title}</h3>
+        <div className="ml-2.5 flex h-full flex-col sm:ml-3">
+          <span className="pr-8 font-mono text-[10px] uppercase tracking-[0.15em] opacity-70 sm:text-[11px] sm:tracking-[0.2em]">{nb.subject || "Notebook"}</span>
+          <div className="mt-2 rounded-md bg-white/85 px-2 py-1.5 text-ink shadow-sm sm:mt-3 sm:px-3 sm:py-2">
+            <h3 className="line-clamp-3 font-serif text-lg font-semibold leading-tight [overflow-wrap:anywhere] sm:text-2xl">{nb.title}</h3>
           </div>
-          <div className="mt-auto space-y-1 font-mono text-xs opacity-80">
+          <div className="mt-auto space-y-1 font-mono text-[10px] opacity-80 sm:text-xs">
             <p>
               {docs} document{docs === 1 ? "" : "s"} · {nb.pages ?? 0} pages
             </p>
@@ -129,16 +129,16 @@ export default function Library() {
 
   return (
     <div className="min-h-screen">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-6 sm:py-6">
         <Brand />
         <div className="flex items-center gap-6">
           <AiKeyMenu />
-          <a href="https://github.com/m-umer-mustafa/margin" className="font-mono text-xs uppercase tracking-[0.2em] text-ink-soft hover:text-ink">
+          <a href="https://github.com/m-umer-mustafa/margin" className="hidden font-mono text-xs uppercase tracking-[0.2em] text-ink-soft hover:text-ink sm:inline">
             Source
           </a>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-6 pb-20">
+      <main className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
         <section className="grid gap-10 py-10 md:grid-cols-[1.2fr_1fr] md:items-end">
           <div>
             <motion.h1
@@ -169,15 +169,18 @@ export default function Library() {
           </ul>
         </section>
 
-        <div className="mb-5 flex items-end justify-between border-b-2 border-ink pb-2">
-          <h2 className="font-serif text-2xl">Your shelf</h2>
-          <button onClick={() => setCreating(true)} className="rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper transition hover:bg-ink/85 active:scale-[0.97]">
+        <div className="mb-5 flex items-end justify-between gap-3 border-b-2 border-ink pb-2">
+          <div>
+            <h2 className="font-serif text-2xl">Your shelf</h2>
+            <p className="mt-0.5 font-mono text-[11px] text-ink-soft">Private to this browser. Nobody else can see it.</p>
+          </div>
+          <button onClick={() => setCreating(true)} className="shrink-0 whitespace-nowrap rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper transition hover:bg-ink/85 active:scale-[0.97]">
             New notebook
           </button>
         </div>
 
         {removeError && <p className="mb-4 text-sm text-margin">{removeError}</p>}
-        <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-5">
           <AnimatePresence initial={false}>
             {notebooks?.map((nb, i) => <Cover key={nb._id} nb={nb} index={i} onRemove={remove} />)}
           </AnimatePresence>

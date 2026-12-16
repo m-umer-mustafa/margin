@@ -12,9 +12,10 @@
 - **Hybrid retrieval (RAG).** Passages are found with sentence embeddings *and* BM25 keyword scoring, merged with Reciprocal Rank Fusion. Embeddings catch paraphrases ("starving" vs "starvation"), BM25 catches exact terms like "TLB".
 - **Streaming answers.** Responses stream token by token over Server-Sent Events.
 - **Two answer engines.** With an Anthropic API key, Claude writes the answer from the retrieved passages and must cite them. Without a key, Margin builds an extractive answer from the best-matching sentences, so the app is fully usable offline.
-- **Flashcards with SM-2.** Each document becomes a deck (written by Claude, or extracted from definition sentences without a key). Reviews use the SM-2 algorithm behind Anki: "Again / Hard / Good / Easy" with live interval previews, keyboard shortcuts and a 3D flip.
+- **Flashcards with SM-2.** Each document becomes a deck (written by Claude, or built without a key from definition sentences, or fill-in-the-blank cards from its key sentences). Reviews use the SM-2 algorithm behind Anki: "Again / Hard / Good / Easy" with live interval previews, keyboard shortcuts and a 3D flip.
 - **Key ideas.** The most representative sentences of each document, chosen by distance to the document's embedding centroid with a diversity filter (maximal marginal relevance).
-- **Real PDF pipeline.** PDFs are parsed page by page with `unpdf`, so citations point at real page numbers. Text and Markdown files work too.
+- **Real PDF pipeline.** PDFs are parsed page by page with `unpdf` in a worker thread, so citations point at real page numbers and the server keeps answering while a long file is read. Text and Markdown files work too. Indexing shows its stage and progress as it goes.
+- **A private shelf per browser, no sign-up.** Each browser gets a random id (kept in `localStorage`, sent as `x-device-id`), and every notebook, document, flashcard and chat is scoped to it on the server. A new browser starts with its own copy of the sample Operating Systems and Machine Learning notebooks, so its flashcard progress and questions stay private too.
 
 ## Screenshots
 
@@ -71,7 +72,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. With no `MONGODB_URI`, the server starts an in-memory MongoDB and seeds an "Operating Systems" notebook with two lectures, so there is something to ask straight away.
+Open http://localhost:5173. With no `MONGODB_URI`, the server starts an in-memory MongoDB and builds the sample "Operating Systems" (two indexed lectures) and "Machine Learning" notebooks. Each new browser gets its own copy, so there is something to ask straight away.
 
 | Variable (`server/.env`) | Purpose |
 | --- | --- |

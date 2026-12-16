@@ -10,6 +10,7 @@ import { review } from "../lib/srs.js";
 import { embedOne } from "../ai/embeddings.js";
 import { streamAnswer } from "../ai/claude.js";
 import { addKeyRoutes, claudeAvailable, serverHasKey, userKey } from "../ai/userKey.js";
+import { ensureSamples, ownNotebook, requireDevice } from "../lib/device.js";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 const router = express.Router();
@@ -25,13 +26,24 @@ for (const name of ["id", "docId", "cardId"]) {
 
 router.get("/health", (req, res) => res.json({ ok: true, claude: claudeAvailable(req.anthropicKey), serverKey: serverHasKey }));
 
+// Everything below belongs to one browser's shelf.
+router.use(requireDevice);
+
+/** A document, if its notebook belongs to this browser. */
+async function ownDoc(req, docId) {
+  const doc = await Doc.findById(docId).lean();
+  return doc && (await ownNotebook(req, doc.notebook, "_id")) ? doc : null;
+}
+
 /* ---------- notebooks ---------- */
 
-router.get("/notebooks", async (_req, res) => {
-  const notebooks = await Notebook.find().sort({ updatedAt: -1 }).lean();
+router.get("/notebooks", async (req, res) => {
+  await ensureSamples(req.deviceId);
+  const notebooks = await Notebook.find({ owner: req.deviceId }).sort({ updatedAt: -1 }).lean();
+  const ids = notebooks.map((n) => n._id);
   const [docs, due] = await Promise.all([
-    Doc.aggregate([{ $group: { _id: "$notebook", n: { $sum: 1 }, pages: { $sum: "$pageCount" } } }]),
-    Card.aggregate([{ $match: { due: { $lte: new Date() } } }, { $group: { _id: "$notebook", n: { $sum: 1 } } }]),
+    Doc.aggregate([{ $match: { notebook: { $in: ids } } }, { $group: { _id: "$notebook", n: { $sum: 1 }, pages: { $sum: "$pageCount" } } }]),
+    Card.aggregate([{ $match: { notebook: { $in: ids }, due: { $lte: new Date() } } }, { $group: { _id: "$notebook", n: { $sum: 1 } } }]),
   ]);
   const by = (arr) => new Map(arr.map((x) => [String(x._id), x]));
   const d = by(docs);
@@ -55,11 +67,11 @@ const notebookInput = z.object({
 router.post("/notebooks", async (req, res) => {
   const parsed = notebookInput.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Give the notebook a title." });
-  res.status(201).json(await Notebook.create(parsed.data));
+  res.status(201).json(await Notebook.create({ ...parsed.data, owner: req.deviceId }));
 });
 
 router.get("/notebooks/:id", async (req, res) => {
-  const notebook = await Notebook.findById(req.params.id).lean();
+  const notebook = await ownNotebook(req, req.params.id).lean();
   if (!notebook) return res.status(404).json({ error: "Notebook not found." });
   const [documents, totalCards, dueCards] = await Promise.all([
     Doc.find({ notebook: notebook._id }).sort({ createdAt: -1 }).lean(),
@@ -71,8 +83,9 @@ router.get("/notebooks/:id", async (req, res) => {
 
 router.delete("/notebooks/:id", async (req, res) => {
   const id = req.params.id;
+  if (!(await ownNotebook(req, id, "_id"))) return res.status(404).json({ error: "Notebook not found." });
   await Promise.all([
-    Notebook.deleteOne({ _id: id }),
+    Notebook.deleteOne({ _id: id, owner: req.deviceId }),
     Doc.deleteMany({ notebook: id }),
     Chunk.deleteMany({ notebook: id }),
     Card.deleteMany({ notebook: id }),
@@ -102,7 +115,7 @@ async function suggestionsFor(notebookId, documents) {
 /* ---------- documents ---------- */
 
 router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) => {
-  const notebook = await Notebook.findById(req.params.id);
+  const notebook = await ownNotebook(req, req.params.id);
   if (!notebook) return res.status(404).json({ error: "Notebook not found." });
   let file;
   let title;
@@ -125,13 +138,14 @@ router.post("/notebooks/:id/documents", upload.single("file"), async (req, res) 
 });
 
 router.get("/documents/:docId", async (req, res) => {
-  const doc = await Doc.findById(req.params.docId).lean();
+  const doc = await ownDoc(req, req.params.docId);
   if (!doc) return res.status(404).json({ error: "Document not found." });
   res.json(doc);
 });
 
 router.delete("/documents/:docId", async (req, res) => {
   const id = req.params.docId;
+  if (!(await ownDoc(req, id))) return res.status(404).json({ error: "Document not found." });
   await Promise.all([Doc.deleteOne({ _id: id }), Chunk.deleteMany({ document: id }), Card.deleteMany({ document: id })]);
   res.status(204).end();
 });
@@ -139,6 +153,7 @@ router.delete("/documents/:docId", async (req, res) => {
 /* ---------- ask (streamed with Server-Sent Events) ---------- */
 
 router.get("/notebooks/:id/messages", async (req, res) => {
+  if (!(await ownNotebook(req, req.params.id, "_id"))) return res.status(404).json({ error: "Notebook not found." });
   res.json(await Message.find({ notebook: req.params.id }).sort({ createdAt: 1 }).limit(100).lean());
 });
 
@@ -146,6 +161,7 @@ router.post("/notebooks/:id/ask", async (req, res) => {
   const question = String(req.body?.question ?? "").trim().slice(0, 1000);
   if (!question) return res.status(400).json({ error: "Ask a question." });
   const notebookId = req.params.id;
+  if (!(await ownNotebook(req, notebookId, "_id"))) return res.status(404).json({ error: "Notebook not found." });
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -205,6 +221,7 @@ router.post("/notebooks/:id/ask", async (req, res) => {
 /* ---------- flashcards ---------- */
 
 router.get("/notebooks/:id/cards", async (req, res) => {
+  if (!(await ownNotebook(req, req.params.id, "_id"))) return res.status(404).json({ error: "Notebook not found." });
   const dueOnly = req.query.due === "1";
   const filter = { notebook: req.params.id, ...(dueOnly ? { due: { $lte: new Date() } } : {}) };
   const cards = await Card.find(filter).sort({ due: 1 }).limit(dueOnly ? 30 : 500).populate("document", "title").lean();
@@ -215,7 +232,7 @@ router.post("/cards/:cardId/review", async (req, res) => {
   const grade = Number(req.body?.grade);
   if (![0, 3, 4, 5].includes(grade)) return res.status(400).json({ error: "grade must be 0, 3, 4 or 5" });
   const card = await Card.findById(req.params.cardId);
-  if (!card) return res.status(404).json({ error: "Card not found." });
+  if (!card || !(await ownNotebook(req, card.notebook, "_id"))) return res.status(404).json({ error: "Card not found." });
   Object.assign(card, review(card, grade));
   await card.save();
   res.json(card);

@@ -1,4 +1,5 @@
 import { AI_KEY_HEADER, getAiKey } from "./aiKey";
+import { DEVICE_HEADER, getDeviceId } from "./device";
 export type Notebook = {
   _id: string;
   title: string;
@@ -66,6 +67,7 @@ export const api = {
       fd.append("file", file);
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `/api/notebooks/${id}/documents`);
+      xhr.setRequestHeader(DEVICE_HEADER, getDeviceId());
       const key = getAiKey();
       if (key) xhr.setRequestHeader(AI_KEY_HEADER, key);
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);

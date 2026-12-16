@@ -7,6 +7,10 @@ const notebookSchema = new Schema(
     title: { type: String, required: true, maxlength: 80 },
     subject: { type: String, maxlength: 40, default: "" },
     color: { type: String, default: "#f4c542" },
+    // The browser (x-device-id) whose shelf this is. Templates have no owner.
+    owner: { type: String, index: true },
+    // Set on the sample notebooks every new browser gets a copy of ("os", "ml").
+    template: { type: String, default: null },
   },
   { timestamps: true },
 );
@@ -65,7 +69,11 @@ const messageSchema = new Schema(
   { timestamps: true },
 );
 
+// One row per browser, so samples are copied once and never come back after removal.
+const deviceSchema = new Schema({ _id: String, createdAt: Date, lastSeen: Date });
+
 export const Notebook = model("Notebook", notebookSchema);
+export const Device = model("Device", deviceSchema);
 export const Doc = model("Document", documentSchema);
 export const Chunk = model("Chunk", chunkSchema);
 export const Card = model("Card", cardSchema);

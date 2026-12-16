@@ -6,7 +6,9 @@ import "./index.css";
 import Library from "./pages/Library";
 import NotebookPage from "./pages/Notebook";
 import { installAiKeyFetch } from "./lib/aiKey";
+import { installDeviceFetch } from "./lib/device";
 
+installDeviceFetch();
 installAiKeyFetch();
 
 createRoot(document.getElementById("root")!).render(

@@ -134,12 +134,12 @@ export default function NotebookPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="flex items-center justify-between border-b border-ink/10 px-6 py-4">
+      <header className="flex items-center justify-between gap-4 border-b border-ink/10 px-4 py-4 sm:px-6">
         <Brand />
         <AiKeyMenu />
       </header>
 
-      <div className="grid lg:grid-cols-[17rem_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
         {/* Left rail: documents */}
         <aside
           onDragOver={(e) => {
@@ -151,10 +151,10 @@ export default function NotebookPage() {
           className="border-r border-ink/10 bg-paper-2/60 p-5 lg:min-h-[calc(100vh-65px)]"
         >
           <div className="mb-5 flex items-center gap-3">
-            <span className="h-10 w-3 rounded-sm" style={{ background: nb.color }} />
-            <div>
+            <span className="h-10 w-3 shrink-0 rounded-sm" style={{ background: nb.color }} />
+            <div className="min-w-0">
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">{nb.subject || "Notebook"}</p>
-              <h1 className="font-serif text-2xl leading-tight">{nb.title}</h1>
+              <h1 className="font-serif text-2xl leading-tight [overflow-wrap:anywhere]">{nb.title}</h1>
             </div>
           </div>
 
@@ -269,7 +269,7 @@ export default function NotebookPage() {
 
         {/* Main */}
         <main className="min-w-0">
-          <nav className="flex gap-6 border-b border-ink/10 px-8">
+          <nav className="flex gap-5 overflow-x-auto whitespace-nowrap border-b border-ink/10 px-4 sm:gap-6 sm:px-8">
             {(
               [
                 ["ask", "Ask"],
@@ -286,8 +286,8 @@ export default function NotebookPage() {
 
           <AnimatePresence mode="wait">
             {tab === "ask" && (
-              <motion.div key="ask" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="grid xl:grid-cols-[1fr_22rem]">
-                <section className="ruled flex min-h-[calc(100vh-122px)] flex-col pl-16 pr-8">
+              <motion.div key="ask" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_22rem]">
+                <section className="ruled flex min-h-[calc(100vh-122px)] min-w-0 flex-col pl-14 pr-4 sm:pl-16 sm:pr-8">
                   <div className="flex-1 space-y-8 py-8">
                     {messages.length === 0 && (
                       <div className="pt-6">
@@ -339,13 +339,13 @@ export default function NotebookPage() {
                     )}
                     <div ref={endRef} />
                   </div>
-                  <form onSubmit={submit} className="sticky bottom-0 -ml-16 -mr-8 border-t border-ink/10 bg-paper/95 px-8 py-4 pl-16 backdrop-blur">
-                    <div className="flex items-center gap-3 rounded-full border border-ink/20 bg-white px-5 py-2 shadow-sm focus-within:border-ink">
+                  <form onSubmit={submit} className="sticky bottom-0 -ml-14 -mr-4 border-t border-ink/10 bg-paper/95 py-3 pl-14 pr-4 backdrop-blur sm:-ml-16 sm:-mr-8 sm:py-4 sm:pl-16 sm:pr-8">
+                    <div className="flex items-center gap-2 rounded-full border border-ink/20 bg-white py-1.5 pl-4 pr-1.5 shadow-sm focus-within:border-ink sm:gap-3 sm:py-2 sm:pl-5 sm:pr-2">
                       <input
                         value={question}
                         onChange={(e) => setQuestion(e.target.value)}
                         placeholder="Ask anything about your notes..."
-                        className="flex-1 bg-transparent py-2 font-serif text-lg outline-none"
+                        className="w-full min-w-0 flex-1 bg-transparent py-2 font-serif text-base outline-none sm:text-lg"
                         disabled={!ready.length}
                       />
                       <button disabled={busy || !question.trim()} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-paper transition active:scale-[0.97] disabled:opacity-30">
@@ -354,7 +354,7 @@ export default function NotebookPage() {
                     </div>
                   </form>
                 </section>
-                <aside className="border-l border-ink/10 bg-paper p-6">
+                <aside className="min-w-0 border-t border-ink/10 bg-paper p-5 sm:p-6 xl:border-l xl:border-t-0">
                   <p className="mb-4 font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">Sources</p>
                   <SourceList
                     sources={sources}
@@ -367,13 +367,13 @@ export default function NotebookPage() {
             )}
 
             {tab === "cards" && (
-              <motion.div key="cards" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="p-8">
+              <motion.div key="cards" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="p-4 sm:p-8">
                 <Flashcards notebookId={id} onReviewed={load} />
               </motion.div>
             )}
 
             {tab === "ideas" && (
-              <motion.div key="ideas" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="max-w-4xl space-y-10 p-8">
+              <motion.div key="ideas" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="max-w-4xl space-y-10 p-4 sm:p-8">
                 {ready.map((d) => (
                   <section key={d._id}>
                     <h3 className="mb-1 font-serif text-2xl">{d.title}</h3>
@@ -387,7 +387,7 @@ export default function NotebookPage() {
                           initial={{ opacity: 0, x: -10 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: i * 0.08 }}
-                          className="grid grid-cols-[2rem_1fr_3rem] gap-3 font-serif text-lg leading-7"
+                          className="grid grid-cols-[2rem_minmax(0,1fr)_3rem] gap-3 font-serif text-lg leading-7"
                         >
                           <span className="font-mono text-sm text-margin">{String(i + 1).padStart(2, "0")}</span>
                           <span className="marker">{k.text}</span>

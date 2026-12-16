@@ -6,7 +6,7 @@ export default function Brand() {
       <span className="font-serif text-3xl font-semibold tracking-tight">
         <span className="marker px-0.5">Margin</span>
       </span>
-      <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">ask your notes</span>
+      <span className="hidden font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft sm:inline">ask your notes</span>
     </Link>
   );
 }

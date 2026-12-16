@@ -6,7 +6,7 @@ import cors from "cors";
 import { connectDb } from "./db.js";
 import api from "./routes/api.js";
 import { warmUp } from "./ai/embeddings.js";
-import { seedIfEmpty } from "./seed/seed.js";
+import { ensureTemplates } from "./seed/seed.js";
 import { failInterrupted } from "./lib/ingest.js";
 
 const PORT = Number(process.env.PORT || 4000);
@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT || 4000);
 await connectDb();
 await failInterrupted();
 await warmUp();
-await seedIfEmpty();
+await ensureTemplates();
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || "http://localhost:5173" }));
